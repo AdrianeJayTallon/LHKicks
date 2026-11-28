@@ -1,0 +1,263 @@
+-- L&H Apparel : full database reset script (XAMPP / MySQL / MariaDB)
+-- WARNING: this DROPS and recreates `lh_apparel`. Every row is lost. To restore data,
+-- import a backup made from Settings > Backup Database into the recreated database afterwards.
+
+DROP DATABASE IF EXISTS `lh_apparel`;
+CREATE DATABASE `lh_apparel` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE `lh_apparel`;
+
+-- ---------------------------------------------------------------------------
+-- Users and access
+-- ---------------------------------------------------------------------------
+CREATE TABLE `users` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `username` VARCHAR(50) NOT NULL,
+  `password_hash` VARCHAR(255) NOT NULL,
+  `last_name` VARCHAR(15) NOT NULL,
+  `first_name` VARCHAR(50) NOT NULL,
+  `middle_name` VARCHAR(15) DEFAULT NULL,
+  `suffix` VARCHAR(10) DEFAULT NULL,
+  `full_name` VARCHAR(100) NOT NULL,
+  `role` ENUM('admin','owner','staff') NOT NULL DEFAULT 'staff',
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `force_password_change` TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `username` (`username`)
+) ENGINE=InnoDB;
+
+CREATE TABLE `user_permissions` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `permission_key` VARCHAR(64) NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_user_permission` (`user_id`,`permission_key`),
+  CONSTRAINT `fk_user_permission_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE `attendance_logs` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `time_in` DATETIME DEFAULT NULL,
+  `time_out` DATETIME DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_attendance_user` (`user_id`,`time_in`),
+  KEY `idx_attendance_time_in` (`time_in`),
+  CONSTRAINT `fk_attendance_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE `user_activities` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `action` VARCHAR(200) NOT NULL,
+  `details` TEXT DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user_activity_user` (`user_id`,`created_at`),
+  KEY `idx_user_activity_created` (`created_at`),
+  CONSTRAINT `fk_user_activity_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------------
+-- Catalog
+-- ---------------------------------------------------------------------------
+CREATE TABLE `categories` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(100) NOT NULL,
+  `description` TEXT DEFAULT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB;
+
+-- The unique key is named uq_products_sku because the app's EnsureProductSchema()
+-- adds an index with that name; matching it keeps that call from creating a duplicate index.
+CREATE TABLE `products` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `sku` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `category_id` INT DEFAULT NULL,
+  `cost_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `selling_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `image_path` VARCHAR(500) DEFAULT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_products_sku` (`sku`),
+  KEY `category_id` (`category_id`),
+  CONSTRAINT `products_ibfk_1`
+    FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE `stock_movements` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `product_id` INT NOT NULL,
+  `size` VARCHAR(30) DEFAULT NULL,
+  `movement_type` ENUM('in','out','adjustment') NOT NULL,
+  `quantity` INT NOT NULL,
+  `reference_no` VARCHAR(50) DEFAULT NULL,
+  `notes` TEXT DEFAULT NULL,
+  `created_by` INT DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `product_id` (`product_id`),
+  KEY `created_by` (`created_by`),
+  CONSTRAINT `stock_movements_ibfk_1`
+    FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `stock_movements_ibfk_2`
+    FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------------
+-- Suppliers
+-- ---------------------------------------------------------------------------
+CREATE TABLE `suppliers` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(100) NOT NULL,
+  `phone` VARCHAR(20) DEFAULT NULL,
+  `email` VARCHAR(100) DEFAULT NULL,
+  `address` TEXT DEFAULT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB;
+
+CREATE TABLE `supplier_products` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `supplier_id` INT NOT NULL,
+  `product_id` INT NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 0,
+  `delivery_note` TEXT DEFAULT NULL,
+  `delivery_date` DATE DEFAULT NULL,
+  `delivery_time` TIME DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `unique_supplier_product` (`supplier_id`,`product_id`),
+  KEY `product_id` (`product_id`),
+  CONSTRAINT `supplier_products_ibfk_1`
+    FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `supplier_products_ibfk_2`
+    FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------------
+-- Sales
+-- ---------------------------------------------------------------------------
+CREATE TABLE `sales` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `invoice_no` VARCHAR(50) NOT NULL,
+  `customer_name` VARCHAR(100) DEFAULT NULL,
+  `subtotal` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `tax_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `discount_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `total_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `amount_paid` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `change_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `payment_method` VARCHAR(20) NOT NULL DEFAULT 'cash',
+  `created_by` INT DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `invoice_no` (`invoice_no`),
+  KEY `created_by` (`created_by`),
+  CONSTRAINT `sales_ibfk_1`
+    FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- product_id is nullable with ON DELETE SET NULL (same as EnsureSaleItemsKeepHistorySchema()),
+-- so a product can be permanently deleted while its past sales stay in the reports.
+CREATE TABLE `sale_items` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `sale_id` INT NOT NULL,
+  `product_id` INT DEFAULT NULL,
+  `product_name` VARCHAR(200) NOT NULL,
+  `size` VARCHAR(30) DEFAULT NULL,
+  `quantity` INT NOT NULL,
+  `unit_price` DECIMAL(10,2) NOT NULL,
+  `line_total` DECIMAL(10,2) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `sale_id` (`sale_id`),
+  KEY `product_id` (`product_id`),
+  CONSTRAINT `sale_items_ibfk_1`
+    FOREIGN KEY (`sale_id`) REFERENCES `sales` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_sale_items_product`
+    FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------------
+-- Expenses
+-- ---------------------------------------------------------------------------
+CREATE TABLE `expenses` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `category` VARCHAR(100) NOT NULL,
+  `description` TEXT DEFAULT NULL,
+  `amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `expense_date` DATE NOT NULL,
+  `payment_method` VARCHAR(20) NOT NULL DEFAULT 'cash',
+  `receipt_no` VARCHAR(50) DEFAULT NULL,
+  `created_by` INT DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `created_by` (`created_by`),
+  CONSTRAINT `expenses_ibfk_1`
+    FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------------
+-- Settings, stock alert thresholds and cash drawer log
+-- ---------------------------------------------------------------------------
+CREATE TABLE `settings` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `setting_key` VARCHAR(100) NOT NULL,
+  `setting_value` TEXT DEFAULT NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `setting_key` (`setting_key`)
+) ENGINE=InnoDB;
+
+CREATE TABLE `stock_threshold_settings` (
+  `id` INT NOT NULL,
+  `critical_stock` INT NOT NULL DEFAULT 5,
+  `low_stock` INT NOT NULL DEFAULT 10,
+  `good_stock` INT NOT NULL DEFAULT 20,
+  `updated_by` INT DEFAULT NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `updated_by` (`updated_by`),
+  CONSTRAINT `fk_threshold_updated_by`
+    FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE `cash_on_hand_logs` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `user_id` INT DEFAULT NULL,
+  `action` VARCHAR(50) NOT NULL,
+  `invoice_no` VARCHAR(50) DEFAULT NULL,
+  `amount_before` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `cash_change` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `amount_after` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `sale_amount` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `sales_total` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `note` VARCHAR(500) DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_cashlog_created` (`created_at`),
+  KEY `user_id` (`user_id`),
+  CONSTRAINT `fk_cashlog_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------------
+-- Starting values the app expects (it creates them itself if missing)
+-- ---------------------------------------------------------------------------
+INSERT INTO `stock_threshold_settings` (`id`, `critical_stock`, `low_stock`, `good_stock`) VALUES (1, 5, 10, 20);
+INSERT INTO `settings` (`setting_key`, `setting_value`) VALUES ('cash_on_hand', '0.00');
